@@ -12,6 +12,7 @@
   mpsim reconcile --params DIR --har FILE.har --quarter N --plan PLAN.yaml [--save SAVE.json] --out PRIVATE.json
   mpsim cost-curve --params DIR [--brand-type T --components ID,ID,... --units N ...]   (private pack)
   mpsim intake --har FILE.har --out PRIVATE_ORDERS.yaml          (the team's entered decisions -> factory orders)
+  mpsim snapshot-intake --dir PRIVATE_SAVED_HTML --out PRIVATE_AUDIT.json  (saved report validation)
   mpsim factory --params DIR --orders ORDERS.yaml [--oc A,B,...] [--ot 0,2] [--demand 0.5,1,1.5] [--reading factory|brand|both]
 """
 
@@ -346,6 +347,23 @@ def _private_out(path: Path) -> None:
         raise SystemExit("output must be inside a 'private' directory (it holds game data)")
 
 
+def cmd_snapshot_intake(args: argparse.Namespace) -> None:
+    """Read saved report pages without network access; print quality status, not financial values."""
+    from marketplace_sim.saved_report_intake import audit_html_directory
+
+    out = Path(args.out)
+    _private_out(out)
+    result = audit_html_directory(Path(args.dir))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    for name, report in result["reports"].items():
+        print(f"{name}: {report['status']}" +
+              (f" (page heading: {report['actual']})" if report["status"] != "parsed" else ""))
+    print(f"accounting checks: {result['pass_count']} pass, {result['fail_count']} fail; "
+          f"missing files: {len(result['missing_files'])}, unusable: {len(result['unusable_files'])}")
+    print(f"private audit written: {out}")
+
+
 def cmd_intake(args: argparse.Namespace) -> None:
     from marketplace_sim.intake import orders_from_views
     from marketplace_sim.pack_builder import _latest_views
@@ -489,6 +507,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--har", action="append", required=True)
     p.add_argument("--out", required=True)
     p.set_defaults(func=cmd_intake)
+    p = sub.add_parser("snapshot-intake", help="audit saved HTML performance reports (private, no network)")
+    p.add_argument("--dir", required=True, help="directory containing saved performance .html files")
+    p.add_argument("--out", required=True, help="private path for parsed report data and checks")
+    p.set_defaults(func=cmd_snapshot_intake)
     p = sub.add_parser("factory", help="production scheduler: operating capacity x overtime x demand sweep (private)")
     p.add_argument("--params", required=True)
     p.add_argument("--orders", required=True)
